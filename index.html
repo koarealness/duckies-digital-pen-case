@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Duckie's Digital Pen Case</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <!-- Tesseract is used for the OCR scanning feature -->
+    <script src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'></script>
+
+    <!-- FIREBASE SDK IMPORTS -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, onSnapshot, collection, deleteDoc, updateDoc, writeBatch, query, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Global variables must be defined here for access in the script below
+        window.initializeApp = initializeApp;
+        window.getAuth = getAuth;
+        window.signInAnonymously = signInAnonymously;
+        window.signInWithCustomToken = signInWithCustomToken;
+        window.onAuthStateChanged = onAuthStateChanged;
+        window.getFirestore = getFirestore;
+        window.doc = doc;
+        window.setDoc = setDoc;
+        window.onSnapshot = onSnapshot;
+        window.collection = collection;
+        window.deleteDoc = deleteDoc;
+        window.updateDoc = updateDoc;
+        window.writeBatch = writeBatch;
+        window.query = query;
+        window.getDocs = getDocs;
+        window.setLogLevel = setLogLevel;
+    </script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        gray: { 750: '#2d3748', 850: '#1a202c', 950: '#0d1117' },
+                        duck: { yellow: '#FFEB3B', orange: '#FF9800', pale: '#FFF9C4', water: '#4FC3F7' },
+                        pond: { light: '#E1F5FE', dark: '#01579B', deep: '#003c6c' },
+                        lepen: { 500: '#008080', 600: '#006666' },
+                        zig: { 500: '#9F7AEA', 600: '#805AD5' }
+                    }
+                }
+            }
+        }
+    </script>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body class="bg-duck-pale dark:bg-pond-deep text-gray-900 dark:text-duck-pale h-screen flex flex-col overflow-hidden">
+    <!-- Navbar -->
+    <div class="bg-duck-yellow dark:bg-pond-deep border-b-4 border-duck-orange dark:border-pond-dark px-4 py-3 flex flex-col xl:flex-row justify-between items-center shrink-0 z-20 shadow-sm gap-4 transition-colors">
+        <div class="flex items-center gap-3 w-full xl:w-auto">
+            <div class="bg-duck-orange text-white p-2 rounded-xl shadow-sm transform -rotate-6"><i class="fas fa-bath text-xl"></i></div>
+            <div>
+                <h1 class="text-2xl font-extrabold tracking-tight text-gray-900 dark:text-duck-yellow" style="font-family: 'Permanent Marker', cursive;">Duckie's Pen Case</h1>
+                <p class="text-xs text-gray-700 dark:text-duck-water font-bold">Splish Splash Inventory! (<span id="user-id-display">Connecting...</span>)</p>
+            </div>
+        </div>
+        <div class="relative w-full xl:w-64 order-3 xl:order-2">
+            <input type="text" placeholder="Search your pond..." class="w-full pl-10 pr-4 py-2 bg-white dark:bg-pond-dark border-2 border-duck-pale dark:border-pond-light focus:border-duck-orange dark:focus:border-duck-water rounded-full text-sm transition-all outline-none shadow-sm text-gray-800 dark:text-duck-pale placeholder-gray-400 dark:placeholder-duck-water/70" oninput="handleSearch(this.value)">
+            <i class="fas fa-search absolute left-3 top-2.5 text-gray-400 dark:text-duck-water/70 text-xs"></i>
+        </div>
+        <div class="flex items-center gap-3 w-full xl:w-auto justify-end order-2 xl:order-3">
+            <div class="flex bg-duck-pale dark:bg-pond-dark p-1 rounded-full shadow-inner">
+                <button onclick="toggleDarkMode()" class="p-2 rounded-full text-gray-500 dark:text-duck-yellow hover:bg-duck-yellow dark:hover:bg-pond-light hover:text-gray-900 dark:hover:text-pond-dark transition-all"><i class="fas fa-moon"></i></button>
+            </div>
+            <!-- VIEW MODE BUTTONS: Updated to include 'case' view -->
+            <div class="flex bg-duck-pale dark:bg-pond-dark p-1 rounded-full shadow-inner gap-1">
+                <button onclick="setView('grid')" id="btn-grid" class="view-btn active p-2 rounded-full text-xs"><i class="fas fa-th-large"></i></button>
+                <button onclick="setView('tray')" id="btn-tray" class="view-btn p-2 rounded-full text-xs"><i class="fas fa-list"></i></button>
+                <button onclick="setView('case')" id="btn-case" class="view-btn p-2 rounded-full text-xs"><i class="fas fa-suitcase"></i></button>
+            </div>
+            <div class="hidden lg:flex bg-duck-pale dark:bg-pond-dark p-1 rounded-full shadow-inner gap-1">
+                <button onclick="filterView('all')" id="filter-all" class="filter-btn active">ALL</button>
+                <button onclick="filterView('Sharpie')" id="filter-sharpie" class="filter-btn">S-GEL</button>
+                <button onclick="filterView('Stabilo')" id="filter-stabilo" class="filter-btn">STABILO</button>
+                <button onclick="filterView('LePen')" id="filter-lepen" class="filter-btn">LE PEN</button>
+                <button onclick="filterView('Zig')" id="filter-zig" class="filter-btn">ZIG</button>
+            </div>
+            <button onclick="toggleModal('add-modal')" class="bg-duck-orange hover:bg-orange-600 text-white px-4 py-2 rounded-full text-sm font-bold shadow-md flex items-center gap-2 transition-transform active:scale-95">
+                <i class="fas fa-plus"></i> <span class="hidden sm:inline">Add Pen</span>
+            </button>
+        </div>
+    </div>
+    <!-- Layout -->
+    <div class="flex-grow flex flex-col md:flex-row overflow-hidden">
+        <!-- Sidebar -->
+        <div class="w-full md:w-64 bg-duck-pale dark:bg-pond-deep border-r-2 border-duck-yellow dark:border-pond-dark p-6 flex-col gap-6 hidden md:flex overflow-y-auto transition-colors">
+            <div class="space-y-4">
+                <h3 class="text-xs font-black text-duck-orange dark:text-duck-yellow uppercase tracking-widest flex items-center gap-2"><i class="fas fa-duck text-sm pb-1"></i> Pond Overview</h3>
+                <div class="bg-white dark:bg-pond-dark p-3 rounded-2xl shadow-sm border-2 border-duck-pale dark:border-pond-light">
+                    <div class="text-gray-500 dark:text-duck-water text-xs font-bold mb-1">S-Gels</div>
+                    <div class="flex justify-between items-end">
+                        <div class="text-2xl font-black text-gray-800 dark:text-white" id="stat-sharpie">0</div>
+                        <div class="w-16 bg-duck-pale dark:bg-pond-deep h-1.5 rounded-full mb-1"><div id="bar-sharpie" class="bg-gray-800 dark:bg-duck-pale h-full w-0 transition-all rounded-full"></div></div>
+                    </div>
+                </div>
+                <div class="bg-white dark:bg-pond-dark p-3 rounded-2xl shadow-sm border-2 border-duck-pale dark:border-pond-light relative overflow-hidden">
+                    <div class="absolute right-0 top-0 h-full w-1 stabilo-pattern opacity-30"></div>
+                    <div class="text-gray-500 dark:text-duck-water text-xs font-bold mb-1">Stabilos</div>
+                    <div class="flex justify-between items-end">
+                        <div class="text-2xl font-black text-orange-500" id="stat-stabilo">0</div>
+                        <div class="w-16 bg-duck-pale dark:bg-pond-deep h-1.5 rounded-full mb-1"><div id="bar-stabilo" class="bg-orange-400 h-full w-0 transition-all rounded-full"></div></div>
+                    </div>
+                </div>
+                <div class="bg-white dark:bg-pond-dark p-3 rounded-2xl shadow-sm border-2 border-duck-pale dark:border-pond-light">
+                    <div class="text-gray-500 dark:text-duck-water text-xs font-bold mb-1">Le Pens</div>
+                    <div class="flex justify-between items-end">
+                        <div class="text-2xl font-black text-lepen-500" id="stat-lepen">0</div>
+                        <div class="w-16 bg-duck-pale dark:bg-pond-deep h-1.5 rounded-full mb-1"><div id="bar-lepen" class="bg-lepen-500 h-full w-0 transition-all rounded-full"></div></div>
+                    </div>
+                </div>
+                <div class="bg-white dark:bg-pond-dark p-3 rounded-2xl shadow-sm border-2 border-duck-pale dark:border-pond-light">
+                    <div class="text-gray-500 dark:text-duck-water text-xs font-bold mb-1">Zig Brushes</div>
+                    <div class="flex justify-between items-end">
+                        <div class="text-2xl font-black text-zig-500" id="stat-zig">0</div>
+                        <div class="w-16 bg-duck-pale dark:bg-pond-deep h-1.5 rounded-full mb-1"><div id="bar-zig" class="bg-zig-500 h-full w-0 transition-all rounded-full"></div></div>
+                    </div>
+                </div>
+            </div>
+            <div class="space-y-2 mt-4 pt-4 border-t-2 border-duck-yellow dark:border-pond-dark">
+                <h3 class="text-xs font-black text-duck-orange dark:text-duck-yellow uppercase tracking-widest">Quick Splash</h3>
+                <button onclick="addCollection('arty')" class="w-full flex items-center justify-between p-2 bg-white dark:bg-pond-dark border-2 border-duck-pale dark:border-pond-light rounded-xl hover:border-orange-400 group transition-all"><span class="text-xs font-bold">Stabilo "Arty"</span><i class="fas fa-plus text-xs text-duck-water group-hover:text-orange-500 transition-colors"></i></button>
+                <button onclick="addCollection('retro')" class="w-full flex items-center justify-between p-2 bg-white dark:bg-pond-dark border-2 border-duck-pale dark:border-pond-light rounded-xl hover:border-lepen-500 group transition-all"><span class="text-xs font-bold">Le Pen "Retro"</span><i class="fas fa-plus text-xs text-duck-water group-hover:text-lepen-500 transition-colors"></i></button>
+            </div>
+            <div class="mt-auto space-y-3">
+                <button onclick="exportData()" class="w-full text-left text-xs font-bold text-duck-water hover:text-duck-orange transition-colors flex items-center gap-2 bg-white dark:bg-pond-dark p-2 rounded-lg shadow-sm border-2 border-transparent hover:border-duck-water"><i class="fas fa-download"></i> Backup Pond Data</button>
+                <label class="w-full text-left text-xs font-bold text-duck-water hover:text-duck-orange transition-colors flex items-center gap-2 cursor-pointer bg-white dark:bg-pond-dark p-2 rounded-lg shadow-sm border-2 border-transparent hover:border-duck-water"><i class="fas fa-upload"></i> Restore Pond <input type="file" class="hidden" accept=".json" onchange="importData(this)"></label>
+                <button onclick="clearAllData()" class="w-full text-left text-xs font-bold text-red-500 hover:text-red-700 transition-colors flex items-center gap-2 bg-white dark:bg-pond-dark p-2 rounded-lg shadow-sm border-2 border-transparent hover:border-red-300"><i class="fas fa-trash"></i> Drain the Pond</button>
+            </div>
+        </div>
+        <!-- Content -->
+        <div class="flex-grow bg-pond-light dark:bg-pond-dark p-4 md:p-8 overflow-y-auto relative transition-colors bubble-pattern">
+            <div id="empty-state" class="hidden absolute inset-0 flex flex-col items-center justify-center text-duck-water dark:text-duck-pale/50">
+                <i class="fas fa-face-sad-tear text-7xl mb-4 opacity-50 animate-bounce"></i>
+                <p class="font-bold text-lg">Your pond is empty!</p>
+                <p class="text-sm opacity-75">Time to add some colorful ducks.</p>
+            </div>
+            <div id="inventory-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 pb-20"></div>
+            <div id="inventory-tray" class="hidden space-y-2 pb-20 max-w-3xl mx-auto"></div>
+
+            <!-- INTERACTIVE PEN CASE VIEW -->
+            <div id="inventory-case" class="hidden flex items-center justify-center p-4">
+                <div id="case-container"
+                    class="pen-case-bg w-full max-w-4xl h-[400px] rounded-[30px] relative overflow-hidden transition-all shadow-xl"
+                    ondragover="allowDrop(event)"
+                    ondrop="dropItem(event)"
+                    ontouchmove="touchMove(event)"
+                    ontouchend="touchEnd(event)"
+                    style="touch-action: none;">
+                    <!-- Draggable items will be rendered here -->
+                    <p class="absolute bottom-4 left-1/2 -translate-x-1/2 text-xs font-bold text-duck-orange/50 dark:text-duck-pale/50 select-none">Drag and Drop to Organize!</p>
+                </div>
+            </div>
+             <div id="loading-spinner" class="absolute inset-0 bg-pond-light/80 dark:bg-pond-deep/80 backdrop-blur-sm flex items-center justify-center z-50">
+                <div class="text-center">
+                    <i class="fas fa-spinner fa-spin text-4xl text-duck-orange dark:text-duck-yellow"></i>
+                    <p class="mt-4 text-duck-orange dark:text-duck-yellow font-bold">Connecting to the Pond Database...</p>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- Modal -->
+    <div id="add-modal" class="modal opacity-0 pointer-events-none fixed w-full h-full top-0 left-0 flex items-center justify-center z-50 px-4">
+        <div class="modal-overlay absolute w-full h-full bg-pond-deep/80 backdrop-blur-sm"></div>
+        <div class="modal-container bg-white dark:bg-pond-deep w-full md:max-w-md mx-auto rounded-3xl shadow-2xl z-50 overflow-y-auto transform scale-95 transition-transform duration-300 relative border-4 border-duck-yellow dark:border-pond-dark">
+            <div class="px-6 py-4 border-b-2 border-duck-pale dark:border-pond-dark flex justify-between items-center bg-duck-yellow dark:bg-pond-dark rounded-t-2xl">
+                <h3 class="font-extrabold text-gray-900 dark:text-duck-yellow text-xl flex items-center gap-2"><i class="fas fa-duck"></i> Add New Pen</h3>
+                <button onclick="toggleModal('add-modal')" class="text-gray-700 dark:text-duck-water hover:text-duck-orange transition-colors bg-white dark:bg-pond-deep rounded-full w-8 h-8 flex items-center justify-center shadow-sm"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="p-6 bg-duck-pale dark:bg-pond-deep rounded-b-3xl">
+                <div id="scan-overlay" class="hidden absolute inset-0 bg-pond-light/95 dark:bg-pond-deep/95 z-20 flex-col items-center justify-center p-8 rounded-3xl overflow-y-auto">
+                    <div class="relative w-full h-48 bg-white dark:bg-pond-dark rounded-2xl overflow-hidden border-4 border-dashed border-duck-water dark:border-pond-light mb-4 flex-shrink-0 flex items-center justify-center shadow-inner">
+                         <img id="scan-preview" class="h-full object-contain hidden rounded-lg">
+                         <div id="scan-line" class="scan-line hidden"></div>
+                         <p id="scan-status" class="absolute text-xs text-duck-water dark:text-pond-deep font-bold bg-white/90 dark:bg-pond-light/90 px-3 py-1.5 rounded-full shadow-sm flex items-center gap-2"><i class="fas fa-camera animate-pulse"></i> Scanning...</p>
+                    </div>
+                    <div id="scan-results-container" class="w-full flex-grow mb-4 hidden">
+                        <h4 class="text-sm font-bold text-gray-700 dark:text-duck-yellow mb-2 text-center">Pens Found in the Water:</h4>
+                        <div id="scan-list" class="space-y-2 max-h-48 overflow-y-auto p-1"></div>
+                        <button id="scan-add-btn" class="w-full mt-4 bg-duck-orange hover:bg-orange-600 text-white py-3 rounded-xl font-bold text-sm shadow-md transition-transform active:scale-95">Scoop Them All Up!</button>
+                    </div>
+                    <button onclick="cancelScan()" class="text-xs text-red-500 hover:text-red-700 font-bold flex items-center gap-1 mt-4 bg-white dark:bg-pond-dark px-3 py-1 rounded-full shadow-sm"><i class="fas fa-times-circle"></i> Cancel Scan</button>
+                </div>
+                <form id="add-form" class="space-y-5">
+                    <div class="grid grid-cols-4 gap-3">
+                        <label class="cursor-pointer group"><input type="radio" name="brand" value="Sharpie" class="peer sr-only" checked onchange="updateCatalogList()"><div class="p-2 border-2 border-white dark:border-pond-dark bg-white dark:bg-pond-dark rounded-xl peer-checked:border-duck-orange dark:peer-checked:border-duck-yellow peer-checked:bg-duck-yellow dark:peer-checked:bg-pond-light flex flex-col items-center justify-center h-full transition-all shadow-sm group-hover:shadow-md"><span class="text-[10px] font-black text-gray-700 dark:text-duck-pale peer-checked:text-gray-900 dark:peer-checked:text-pond-deep">S-Gel</span></div></label>
+                        <label class="cursor-pointer group"><input type="radio" name="brand" value="Stabilo" class="peer sr-only" onchange="updateCatalogList()"><div class="p-2 border-2 border-white dark:border-pond-dark bg-white dark:bg-pond-dark rounded-xl peer-checked:border-duck-orange dark:peer-checked:border-duck-yellow peer-checked:bg-duck-yellow dark:peer-checked:bg-pond-light flex flex-col items-center justify-center h-full transition-all shadow-sm group-hover:shadow-md"><span class="text-[10px] font-black text-gray-700 dark:text-duck-pale peer-checked:text-gray-900 dark:peer-checked:text-pond-deep">Stabilo</span></div></label>
+                        <label class="cursor-pointer group"><input type="radio" name="brand" value="LePen" class="peer sr-only" onchange="updateCatalogList()"><div class="p-2 border-2 border-white dark:border-pond-dark bg-white dark:bg-pond-dark rounded-xl peer-checked:border-duck-orange dark:peer-checked:border-duck-yellow peer-checked:bg-duck-yellow dark:peer-checked:bg-pond-light flex flex-col items-center justify-center h-full transition-all shadow-sm group-hover:shadow-md"><span class="text-[10px] font-black text-gray-700 dark:text-duck-pale peer-checked:text-gray-900 dark:peer-checked:text-pond-deep">Le Pen</span></div></label>
+                        <label class="cursor-pointer group"><input type="radio" name="brand" value="Zig" class="peer sr-only" onchange="updateCatalogList()"><div class="p-2 border-2 border-white dark:border-pond-dark bg-white dark:bg-pond-dark rounded-xl peer-checked:border-duck-orange dark:peer-checked:border-duck-yellow peer-checked:bg-duck-yellow dark:peer-checked:bg-pond-light flex flex-col items-center justify-center h-full transition-all shadow-sm group-hover:shadow-md"><span class="text-[10px] font-black text-gray-700 dark:text-duck-pale peer-checked:text-gray-900 dark:peer-checked:text-pond-deep">Zig</span></div></label>
+                    </div>
+                    <div class="relative"><input type="file" id="scan-input" accept="image/*" capture="environment" class="hidden" onchange="processImage(this)"><button type="button" onclick="document.getElementById('scan-input').click()" class="w-full py-3 bg-pond-light dark:bg-pond-dark text-duck-water dark:text-duck-yellow border-2 border-duck-water dark:border-pond-light rounded-xl text-sm font-bold hover:bg-duck-water/10 dark:hover:bg-pond-light/10 flex items-center justify-center gap-2 transition-all shadow-sm active:scale-95"><i class="fas fa-camera text-lg"></i> Scan (Multi-Item)</button></div>
+                    <div><label class="block text-xs font-bold text-duck-orange dark:text-duck-yellow uppercase mb-1 ml-1">Pick a Pen</label><select id="catalog-select" class="w-full p-3 border-2 border-white dark:border-pond-dark bg-white dark:bg-pond-dark dark:text-duck-pale rounded-xl text-sm outline-none focus:border-duck-orange dark:focus:border-duck-yellow transition-all shadow-sm" onchange="fillFromCatalog()"></select></div>
+                    <div><label class="block text-xs font-bold text-duck-orange dark:text-duck-yellow uppercase mb-1 ml-1">Manual Details</label><div class="flex gap-2"><input type="color" id="color-input" value="#000000" class="h-12 w-14 border-2 border-white dark:border-pond-dark rounded-xl cursor-pointer shadow-sm p-1 bg-white dark:bg-pond-dark"><input type="text" id="name-input" placeholder="Name or Code" class="flex-grow p-3 border-2 border-white dark:border-pond-dark dark:bg-pond-dark dark:text-duck-pale rounded-xl text-sm outline-none focus:border-duck-orange dark:focus:border-duck-yellow transition-all shadow-sm placeholder-gray-400 dark:placeholder-pond-light/50"></div></div>
+                    <div><label class="block text-xs font-bold text-duck-orange dark:text-duck-yellow uppercase mb-1 ml-1">How Many?</label><div class="flex items-center border-2 border-white dark:border-pond-dark rounded-xl w-36 bg-white dark:bg-pond-dark shadow-sm overflow-hidden"><button type="button" onclick="adjustFormQty(-1)" class="px-4 py-3 text-duck-water dark:text-duck-yellow hover:bg-duck-pale dark:hover:bg-pond-deep transition-colors border-r-2 border-white dark:border-pond-dark"><i class="fas fa-minus"></i></button><input type="number" id="qty-input" value="1" min="1" class="w-full text-center p-3 text-lg font-black outline-none bg-transparent text-gray-800 dark:text-duck-pale" readonly><button type="button" onclick="adjustFormQty(1)" class="px-4 py-3 text-duck-water dark:text-duck-yellow hover:bg-duck-pale dark:hover:bg-pond-deep transition-colors border-l-2 border-white dark:border-pond-dark"><i class="fas fa-plus"></i></button></div></div>
+                    <button type="submit" class="w-full bg-duck-orange hover:bg-orange-600 text-white py-4 rounded-2xl font-black text-lg shadow-md mt-2 transition-transform active:scale-95 flex items-center justify-center gap-2" id="submit-btn"><i class="fas fa-duck"></i> TOSS INTO POND</button>
+                </form>
+            </div>
+        </div>
+    </div>
+    <script src="script.js"></script>
+</body>
+</html>
